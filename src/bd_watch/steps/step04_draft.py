@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from enum import Enum
 
 try:
     import anthropic
@@ -122,8 +123,15 @@ Produce the JSON.
 # --------------------------------------------------------------------------- #
 
 def _enum_value(x: object) -> str:
-    """Return ``x.value`` for enums, otherwise ``str(x)``."""
-    return getattr(x, "value", x) if not isinstance(x, str) else x
+    """Return ``x.value`` for enums, otherwise ``str(x)``.
+
+    The Enum check must come FIRST. Our enums are str-mixins (``class Relationship(str,
+    Enum)``), so ``isinstance(x, str)`` is True for them: the previous guard returned the
+    member itself, which ``str.format`` then rendered via ``Enum.__format__`` as
+    "Relationship.EXISTING_CLIENT" instead of "existing_client" on Python 3.11+. That
+    leaked Python type names into the LLM prompt.
+    """
+    return x.value if isinstance(x, Enum) else str(x)
 
 
 def _word_count(text: str) -> int:

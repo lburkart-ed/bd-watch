@@ -8,7 +8,9 @@ Outputs: list[Trigger]
 
 Sources currently wired:
 - Google News RSS (nominations) — always active, requires feedparser + pyyaml
-- MergerMarket (Playwright scraper) — set MERGERMARKET_URL in .env to activate
+- Press / M&A / data (Google News + actusnews) — always active, see scrapers/press.py
+- MergerMarket (Playwright scraper) — disabled unless MERGERMARKET_ENABLED=true
+  AND MERGERMARKET_URL are both set in .env
 """
 
 from __future__ import annotations
@@ -88,26 +90,17 @@ def _from_press() -> list[RawSignal]:
 # --------------------------------------------------------------------------- #
 
 def detect_triggers() -> list[Trigger]:
-    """Return candidate reasons to reach out from all configured sources."""
+    """Return candidate reasons to reach out from all configured sources.
+
+    Returns an empty list when no source yields anything. We deliberately do NOT
+    synthesise a placeholder signal: every SKILL.md in this repo promises "never
+    invent a signal", and a fabricated trigger would flow all the way to a drafted
+    message about a company that does not exist. An empty result is the honest
+    answer — the caller reports "no signal found" and offers to widen the window.
+    """
     signals: list[RawSignal] = []
     signals += _from_mergermarket()
     signals += _from_rss()
     signals += _from_press()
 
-    if signals:
-        return [_raw_to_trigger(s) for s in signals]
-
-    # Fallback mock so the pipeline runs end to end without any source configured
-    return [
-        Trigger(
-            type=TriggerType.NEW_APPOINTMENT,
-            summary="Marie Dupont has just been appointed CDO of Acme Retail.",
-            source_url="https://linkedin.com/posts/acme-retail-cdo",
-            date="2026-06-28",
-            company="Acme Retail",
-            sector="food",
-            geography="france",
-            contact_function="it",
-            salience=Salience.HIGH,
-        )
-    ]
+    return [_raw_to_trigger(s) for s in signals]

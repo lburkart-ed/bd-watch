@@ -11,20 +11,42 @@ Scoring per dimension:
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Optional
 
 from ..schemas import QualifiedTrigger, Trigger
 
-_MATRIX_PATH = Path(__file__).parents[3] / "targeting_matrix.json"
+_REPO_ROOT = Path(__file__).parents[3]
+_MATRIX_FILES = {
+    "default": _REPO_ROOT / "targeting_matrix.json",
+    "broad": _REPO_ROOT / "targeting_matrix_broad.json",
+}
 
 _LEVEL_SCORE = {"P1": 1.0, "P2": 0.6, "P3": 0.3}
 
 
 def _load_matrix() -> dict:
-    if not _MATRIX_PATH.exists():
-        return {}
-    with open(_MATRIX_PATH, encoding="utf-8") as f:
+    """Load the targeting matrix selected by the TARGETING_MATRIX env var.
+
+    Fails loudly on a missing or unknown matrix. Returning an empty dict here used
+    to score every axis 0.0, so a typo'd TARGETING_MATRIX or an uncommitted matrix
+    file produced "0 signaux qualifiés" — indistinguishable from a genuinely quiet
+    news week. That silent mode is worse than a crash.
+    """
+    key = os.environ.get("TARGETING_MATRIX", "default").lower()
+    if key not in _MATRIX_FILES:
+        raise ValueError(
+            f"TARGETING_MATRIX={key!r} is not a known matrix. "
+            f"Choose one of: {', '.join(sorted(_MATRIX_FILES))}."
+        )
+    path = _MATRIX_FILES[key]
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Targeting matrix {key!r} not found at {path}. "
+            f"Every signal would score 0.0 and nothing would qualify."
+        )
+    with open(path, encoding="utf-8") as f:
         return json.load(f).get("matrix", {})
 
 

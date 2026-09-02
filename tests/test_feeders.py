@@ -5,8 +5,20 @@ from bd_watch.schemas import DraftRequest, Relationship, TriggerType
 
 
 def test_cold_feeder_returns_requests():
+    """Whatever the cold feeder returns must be well-formed cold DraftRequests.
+
+    Deliberately does NOT assert a non-empty result: cold_feeder() runs the live news
+    scrape (step 01 -> 02 -> 03), so an empty list is a valid outcome on a quiet news
+    week — and step 01 no longer fabricates a placeholder signal to paper over that.
+    Asserting non-empty here would make the suite fail on the state of the news rather
+    than the state of the code.
+
+    TODO: point this at data/samples/cold_leads_sample.json (see
+    docs/cold_input_contract.md) for a deterministic, offline assertion on content.
+    """
     reqs = feeders.cold_feeder()
-    assert reqs and all(isinstance(r, DraftRequest) for r in reqs)
+    assert isinstance(reqs, list)
+    assert all(isinstance(r, DraftRequest) for r in reqs)
     assert all(r.contact.relationship == Relationship.COLD for r in reqs)
 
 

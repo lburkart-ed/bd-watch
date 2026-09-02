@@ -62,9 +62,13 @@ class Trigger:
     source_url: str
     date: str  # ISO yyyy-mm-dd
     company: str
-    sector: str           # "food" | "retail" | … | "unknown"
-    geography: str        # "france" | "noram" | … | "unknown"
-    contact_function: str # "marketing" | "it" | … | "unknown"
+    # The three matrix axes. Default to "unknown" because not every producer knows
+    # them: the news path (step 01) fills them in, while the CRM/activation path
+    # (feeders.py) has no sector/geo/function on a deal row and never goes through
+    # the matrix. "unknown" is a first-class value here — step 02 scores it 0.0.
+    sector: str = "unknown"           # "food" | "retail" | … | "unknown"
+    geography: str = "unknown"        # "france" | "noram" | … | "unknown"
+    contact_function: str = "unknown" # "marketing" | "it" | … | "unknown"
     salience: Salience = Salience.MEDIUM
 
 
