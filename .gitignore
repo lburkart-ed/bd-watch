@@ -35,6 +35,12 @@ data/scratch/
 # Generated review outputs (may contain real client data)
 reviews/
 
+# Step 03 contact-identification output — real names, emails, LinkedIn URLs
+result_*.json
+
+# Step 01/02 pipeline artifacts + seen store (regenerated every run)
+data/signals/
+
 # Real CRM exports — client data, never commit
 Deal_Reminders_vLightNoEmail.xlsx
 Deal_Reminders_v5NoEmails.xlsx
