@@ -132,7 +132,22 @@ def _fetch_feed(url: str, source_name: str) -> list[dict]:
         return []
 
 
-def _fetch_all(config: dict) -> list[dict]:
+def _fetch_all(config: dict, lookback_hours: Optional[int] = None) -> list[dict]:
+    """Download every nomination source enabled in the config.
+
+    Sources, in order: Google News queries (``rss_queries``), direct RSS feeds
+    (``direct_rss_sources``), and LADN when ``ladn.enabled`` is true.
+
+    Args:
+        config: Parsed ``targeting_config.yaml`` (see ``load_config``).
+        lookback_hours: Window used to stop LADN pagination early. Defaults to the
+            config's ``lookback_hours`` (1440 h) when omitted. Other sources are
+            not paginated and ignore it.
+
+    Returns:
+        Raw entries, each with at least ``title``, ``description``, ``url``,
+        ``published_parsed`` and ``source``. Not deduplicated or date-filtered.
+    """
     entries: list[dict] = []
 
     for query in config.get("rss_queries", []):
@@ -149,6 +164,16 @@ def _fetch_all(config: dict) -> list[dict]:
         print(f"  {src['name']:60s} → {len(new)} entries", file=sys.stderr)
         entries.extend(new)
         time.sleep(_DELAY_SECONDS)
+
+    ladn_cfg = config.get("ladn", {})
+    if ladn_cfg.get("enabled", False):
+        from .ladn import fetch_ladn_entries  # noqa: PLC0415 — avoid circular import
+        new = fetch_ladn_entries(
+            lookback_hours=lookback_hours or config.get("lookback_hours", 1440),
+            max_pages=ladn_cfg.get("max_pages", 20),
+        )
+        print(f"  {'LADN - Nominations':60s} → {len(new)} entries", file=sys.stderr)
+        entries.extend(new)
 
     return entries
 
@@ -301,21 +326,63 @@ def _infer_function(matched_roles: list[str], text_lower: str) -> str:
 # Public API
 # ---------------------------------------------------------------------------
 
-def fetch_nominations(config: dict, lookback_hours: int = 24) -> list[RawSignal]:
-    """Fetch RSS feeds and return nomination RawSignals, sorted by date desc.
+def _build_characterizer(config: dict):
+    """Build the regex gate + characterization applied to each fetched entry.
 
-    Scoring is intentionally absent — that is Step 2's responsibility (targeting matrix).
+    Compiles the regexes once and returns a closure. Shared by
+    ``fetch_nominations`` and the LADN diagnostic CLI so both always apply exactly
+    the same rules.
+
+    Args:
+        config: Parsed ``targeting_config.yaml`` (see ``load_config``).
+
+    Returns:
+        A function ``characterize(entry: dict) -> dict`` returning:
+        ``gate_ok`` (bool, passes the nomination gate), ``matched_roles``
+        (list[str]), ``description`` (HTML-stripped), ``company``, ``sector``,
+        ``geography`` and ``contact_function`` (str, ``"unknown"`` when not found).
     """
     nomination_regex = _build_nomination_regex(config)
     role_regex = _build_role_regex(config)
-
     p1_sectors = config.get("target_sectors", {}).get("P1", [])
     p2_sectors = config.get("target_sectors", {}).get("P2", [])
     p1_geos = config.get("target_geographies", {}).get("P1", [])
     p2_geos = config.get("target_geographies", {}).get("P2", [])
     company_map: dict[str, str] = config.get("company_sector_map", {})
 
-    entries = _fetch_all(config)
+    def characterize(entry: dict) -> dict:
+        title = entry.get("title", "")
+        description = _strip_html(entry.get("description", ""))
+        text = f"{title} {description}"
+        text_lower = text.lower()
+
+        is_nom = bool(nomination_regex.search(text))
+        matched_roles = _extract_roles(text, role_regex)
+        company = _extract_company(title)
+        sector = _detect_dimension(text_lower, p1_sectors, p2_sectors)
+        if sector == "unknown":
+            sector = _lookup_company_sector(company, company_map)
+
+        return {
+            "gate_ok": is_nom or bool(matched_roles),
+            "matched_roles": matched_roles,
+            "description": description,
+            "company": company,
+            "sector": sector,
+            "geography": _detect_dimension(text_lower, p1_geos, p2_geos),
+            "contact_function": _infer_function(matched_roles, text_lower),
+        }
+
+    return characterize
+
+
+def fetch_nominations(config: dict, lookback_hours: int = 24) -> list[RawSignal]:
+    """Fetch RSS feeds and return nomination RawSignals, sorted by date desc.
+
+    Scoring is intentionally absent — that is Step 2's responsibility (targeting matrix).
+    """
+    characterize = _build_characterizer(config)
+    entries = _fetch_all(config, lookback_hours=lookback_hours)
 
     seen_urls: set[str] = set()
     results: list[RawSignal] = []
@@ -329,37 +396,24 @@ def fetch_nominations(config: dict, lookback_hours: int = 24) -> list[RawSignal]
         if not _is_recent(entry, lookback_hours):
             continue
 
-        title = entry.get("title", "")
-        description = _strip_html(entry.get("description", ""))
-        text = f"{title} {description}"
-        text_lower = text.lower()
-
-        is_nom = bool(nomination_regex.search(text))
-        matched_roles = _extract_roles(text, role_regex)
-
-        if not is_nom and not matched_roles:
+        c = characterize(entry)
+        if not c["gate_ok"]:
             continue
 
         pub_dt = _parse_date(entry.get("published_parsed"))
-        company = _extract_company(title)
-
-        sector = _detect_dimension(text_lower, p1_sectors, p2_sectors)
-        if sector == "unknown":
-            sector = _lookup_company_sector(company, company_map)
-
         sig = RawSignal(
-            company=company,
-            sector=sector,
-            geography=_detect_dimension(text_lower, p1_geos, p2_geos),
-            contact_function=_infer_function(matched_roles, text_lower),
-            trigger=title,
+            company=c["company"],
+            sector=c["sector"],
+            geography=c["geography"],
+            contact_function=c["contact_function"],
+            trigger=entry.get("title", ""),
             source=entry.get("source", "unknown"),
             date=pub_dt.date().isoformat() if pub_dt else datetime.now(timezone.utc).date().isoformat(),
             url=url,
         )
         # Extra metadata for the CLI output and debugging (not part of RawSignal contract)
-        sig._matched_roles = matched_roles  # type: ignore[attr-defined]
-        sig._description = description[:300]  # type: ignore[attr-defined]
+        sig._matched_roles = c["matched_roles"]  # type: ignore[attr-defined]
+        sig._description = c["description"][:300]  # type: ignore[attr-defined]
         sig._published_at = pub_dt.isoformat() if pub_dt else None  # type: ignore[attr-defined]
 
         results.append(sig)

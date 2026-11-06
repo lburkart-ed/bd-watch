@@ -61,6 +61,15 @@ direct_rss_sources:
     enabled: false  # TBD — verify before enabling
 
 # ------------------------------------------------------------------
+# LADN — curated nominations feed, paginated (?paged=N, 10 entries/page)
+# Keeps the full article text. See src/bd_watch/scrapers/ladn.py
+# Diagnostic: uv run python -m bd_watch.scrapers.ladn --lookback-days 14
+# ------------------------------------------------------------------
+ladn:
+  enabled: true
+  max_pages: 20  # safety cap — a 60-day lookback needs ~5–9 pages
+
+# ------------------------------------------------------------------
 # Target roles — post-fetch filter
 # An entry must match at least one role (or a nomination pattern) to be kept.
 # ------------------------------------------------------------------
