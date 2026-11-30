@@ -33,10 +33,12 @@ try:
 except ImportError:
     feedparser = None  # type: ignore
 
+from ..schemas import ScrapedItem, save_records
 from .rss import _DELAY_SECONDS, _USER_AGENT, _build_characterizer, _parse_date, load_config
 
 LADN_FEED_URL = "https://data.ladn.eu/category/blog/nominations/feed/?paged={page}"
 SOURCE_NAME = "LADN - Nominations"
+PROVIDER = "ladn"
 
 _DEFAULT_OUT_DIR = Path(__file__).parents[3] / "data" / "signals"
 
@@ -201,28 +203,33 @@ def diagnose(entries: list[dict], config: dict) -> list[dict]:
     return rows
 
 
-def write_outputs(rows: list[dict], out_dir: Path) -> tuple[Path, Path]:
-    """Write diagnostic rows as JSON and CSV, named with today's UTC date.
+def write_outputs(rows: list[dict], items: list[ScrapedItem], out_dir: Path) -> tuple[Path, Path, Path]:
+    """Write the diagnostic (JSON + CSV) and the staged items, named with today's UTC date.
 
-    The CSV is UTF-8 with BOM so Excel opens accents correctly.
+    The CSV is UTF-8 with BOM so Excel opens accents correctly. The items file
+    is the input of the characterization step (workstream 3): it can be
+    re-characterized any number of times without re-fetching.
 
     Args:
         rows: Rows produced by ``diagnose``.
+        items: ``ScrapedItem`` records built from the same entries.
         out_dir: Destination directory, created if missing.
 
     Returns:
-        ``(json_path, csv_path)`` of the files written.
+        ``(json_path, csv_path, items_path)`` of the files written.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = out_dir / f"ladn_{datetime.now(timezone.utc).date().isoformat()}"
     json_path, csv_path = stem.with_suffix(".json"), stem.with_suffix(".csv")
+    items_path = stem.with_suffix(".items.json")
 
     json_path.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
     with csv_path.open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=_CSV_COLUMNS)
         writer.writeheader()
         writer.writerows(rows)
-    return json_path, csv_path
+    save_records(items, items_path)
+    return json_path, csv_path, items_path
 
 
 def summarize(rows: list[dict]) -> str:
@@ -249,7 +256,10 @@ def summarize(rows: list[dict]) -> str:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Run the diagnostic: fetch LADN, characterize, write JSON + CSV, print a summary.
+    """Run the diagnostic: fetch LADN, characterize, write outputs, print a summary.
+
+    Writes ``ladn_<date>.json`` / ``.csv`` (raw entry + current regex verdict)
+    and ``ladn_<date>.items.json`` (``ScrapedItem`` records for workstream 3).
 
     Args:
         argv: Command-line arguments (defaults to ``sys.argv[1:]``). Options:
@@ -266,9 +276,13 @@ def main(argv: list[str] | None = None) -> None:
 
     entries = fetch_ladn_entries(args.lookback_days * 24, args.max_pages)
     rows = diagnose(entries, load_config())
-    json_path, csv_path = write_outputs(rows, args.out)
+    items = [ScrapedItem.from_entry(e, PROVIDER) for e in entries]
+    json_path, csv_path, items_path = write_outputs(rows, items, args.out)
 
-    print(f"\n{summarize(rows)}\n  -> {csv_path}\n  -> {json_path}", file=sys.stderr)
+    print(
+        f"\n{summarize(rows)}\n  -> {csv_path}\n  -> {json_path}\n  -> {items_path}  (ScrapedItem)",
+        file=sys.stderr,
+    )
 
 
 if __name__ == "__main__":
