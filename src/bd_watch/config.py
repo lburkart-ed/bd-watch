@@ -21,6 +21,9 @@ _DEFAULT_CRM_EXPORT = _REPO_ROOT / "data" / "samples" / "crm_deals_sample.csv"
 class Settings:
     anthropic_api_key: str = os.environ.get("ANTHROPIC_API_KEY", "")
     model: str = os.environ.get("BD_WATCH_MODEL", "claude-sonnet-4-6")
+    # Step 01 characterization (B1 triage / B2 enrichment) — Anthropic API only
+    triage_model: str = os.environ.get("BD_WATCH_TRIAGE_MODEL", "claude-haiku-5-5")
+    enrich_model: str = os.environ.get("BD_WATCH_ENRICH_MODEL", "claude-haiku-5-5")
 
     # Databricks serving endpoint (OpenAI-compatible). Preferred when fully set.
     databricks_host: str = os.environ.get("DATABRICKS_HOST", "")

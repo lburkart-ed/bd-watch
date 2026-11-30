@@ -39,3 +39,5 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
+markers = ["live: calls the real Anthropic API (costs money); run with -m live"]
+addopts = "-m 'not live'"

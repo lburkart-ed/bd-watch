@@ -29,6 +29,10 @@
         {
           "canonical": "sante",
           "synonyms": ["santé", "health", "healthcare", "pharma", "pharmaceutique", "medtech", "medica"]
+        },
+        {
+          "canonical": "tech",
+          "synonyms": ["tech", "technology", "technologie", "logiciel", "software", "éditeur de logiciels", "saas", "cloud", "cybersécurité", "cybersecurity"]
         }
       ],
       "P3": [
@@ -42,7 +46,7 @@
         },
         {
           "canonical": "tmt",
-          "synonyms": ["tmt", "télécoms", "telecom", "media", "médias", "tech", "technology", "technologie"]
+          "synonyms": ["tmt", "télécoms", "telecom", "media", "médias", "publicité", "advertising", "agence de publicité", "agence de communication", "agence média"]
         },
         {
           "canonical": "energie",
@@ -55,6 +59,10 @@
         {
           "canonical": "defense",
           "synonyms": ["défense", "defense", "aérospatial", "aerospace", "naval"]
+        },
+        {
+          "canonical": "consulting",
+          "synonyms": ["consulting", "conseil", "cabinet de conseil", "conseil en stratégie", "conseil en management", "esn", "entreprise de services du numérique", "ssii", "intégrateur", "audit", "services professionnels"]
         }
       ]
     },
