@@ -168,7 +168,24 @@ def _fake_client(stop_reason: str, text: str):
         content=[SimpleNamespace(type="thinking", thinking=""), SimpleNamespace(type="text", text=text)],
         usage=SimpleNamespace(input_tokens=100, output_tokens=20),
     )
-    return SimpleNamespace(messages=SimpleNamespace(create=lambda **kwargs: response))
+    calls: list[tuple[str, dict]] = []
+
+    def endpoint(name: str):
+        """Record which endpoint was called and with which arguments.
+
+        Args:
+            name: ``"messages"`` or ``"beta.messages"``.
+
+        Returns:
+            A ``create`` function returning the canned response.
+        """
+        def create(**kwargs):
+            calls.append((name, kwargs))
+            return response
+        return SimpleNamespace(create=create)
+
+    return SimpleNamespace(messages=endpoint("messages"),
+                           beta=SimpleNamespace(messages=endpoint("beta.messages")), calls=calls)
 
 
 def test_anthropic_backend_parses_text_block_after_thinking(items, allowed):
@@ -182,6 +199,27 @@ def test_anthropic_backend_parses_text_block_after_thinking(items, allowed):
     assert verdicts[0].keep is True
     assert backend.usage == {"claude-haiku-5-5": {"input": 100, "output": 20}}
     assert backend.cost_usd() == pytest.approx((100 * 0.10 + 20 * 0.50) / 1e6)
+
+
+@pytest.mark.parametrize("model, endpoint", [
+    ("claude-sonnet-5-5", "beta.messages"),  # server-side refusal fallback on
+    ("claude-haiku-5-5", "messages"),        # Haiku 5.5 has no server-side fallback
+])
+def test_fallbacks_only_on_supported_models(items, allowed, model, endpoint):
+    """Sonnet goes through the beta endpoint with fallbacks='default'; Haiku does not."""
+    item = items[0]
+    text = f'{{"results": [{{"item_id": "{item.item_id}", "keep": true, "reason": "ok"}}]}}'
+    client = _fake_client("end_turn", text)
+
+    ch.triage([item], ch.AnthropicBackend(client=client, models={"triage": model}), allowed)
+
+    name, kwargs = client.calls[0]
+    assert name == endpoint
+    if endpoint == "beta.messages":
+        assert kwargs["fallbacks"] == "default"
+        assert kwargs["betas"] == ["server-side-fallback-2026-07-01"]
+    else:
+        assert "fallbacks" not in kwargs
 
 
 @pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens"])

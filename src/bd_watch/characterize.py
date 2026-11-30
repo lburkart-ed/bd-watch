@@ -42,7 +42,7 @@ from .schemas import (
 from .steps.step02_qualify import _load_matrix, qualify
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
-PROMPT_VERSIONS = {"triage": "triage-v1", "enrich": "enrich-v2"}
+PROMPT_VERSIONS = {"triage": "triage-v1", "enrich": "enrich-v4"}
 BATCH_SIZES = {"triage": 25, "enrich": 10}
 RESULT_KEYS = {"triage": "results", "enrich": "signals"}
 MAX_TOKENS = 16000
@@ -54,6 +54,12 @@ _EXTRA_VALUES = ["other", "unknown"]
 
 # USD per million tokens (input, output) — used only for the cost line of the summary.
 _PRICING = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.00, 10.00), "claude-opus-5-5": (4.00, 20.00)}
+
+# Models that support server-side refusal fallbacks: on a safety refusal the API
+# re-runs the request on a fallback model it picks, instead of failing the batch.
+# Claude Haiku 5.5 has no server-side fallback.
+_FALLBACK_BETA = "server-side-fallback-2026-07-01"
+_FALLBACK_MODELS = {"claude-sonnet-5-5", "claude-opus-5-5"}
 
 
 class CharacterizationError(RuntimeError):
@@ -288,22 +294,32 @@ class AnthropicBackend:
         Returns:
             The list under the stage's result key.
 
+        Models in ``_FALLBACK_MODELS`` are called with server-side refusal
+        fallbacks, so a safety refusal is retried on another model by the API;
+        the call only fails if the whole fallback chain refuses.
+
         Raises:
-            CharacterizationError: The API failed, the model refused, the output
-                was truncated, or the response is not valid JSON.
+            CharacterizationError: The API failed, the model (or its whole
+                fallback chain) refused, the output was truncated, or the
+                response is not valid JSON.
         """
         import anthropic  # noqa: PLC0415
 
         model = self.models[stage]
         payload = json.dumps([_item_payload(stage, i) for i in items], ensure_ascii=False)
+        request = dict(
+            model=model,
+            max_tokens=MAX_TOKENS,
+            system=system,
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}},
+            messages=[{"role": "user", "content": f"Voici {len(items)} fiches :\n{payload}"}],
+        )
         try:
-            response = self.client.messages.create(
-                model=model,
-                max_tokens=MAX_TOKENS,
-                system=system,
-                output_config={"effort": "low", "format": {"type": "json_schema", "schema": schema}},
-                messages=[{"role": "user", "content": f"Voici {len(items)} fiches :\n{payload}"}],
-            )
+            if model in _FALLBACK_MODELS:
+                response = self.client.beta.messages.create(
+                    **request, betas=[_FALLBACK_BETA], fallbacks="default")
+            else:
+                response = self.client.messages.create(**request)
         except anthropic.RateLimitError as exc:
             raise CharacterizationError(f"{stage}: rate limited by the API — retry later") from exc
         except anthropic.APIStatusError as exc:

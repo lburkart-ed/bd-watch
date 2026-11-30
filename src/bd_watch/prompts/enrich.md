@@ -7,8 +7,11 @@ Tu analyses des articles pour la veille business development d'Emerton Data, un 
 ## Champs à remplir
 
 - `item_id` : recopié à l'identique. **Exactement un objet par fiche.**
-- `is_opportunity` : `true` si l'article décrit un événement réel et exploitable pour une prise de contact (nomination effective d'un décideur, acquisition, levée de fonds, plan stratégique). `false` pour une démission sans successeur, un poste junior ou un contenu qui n'est pas un événement. **Le secteur, la taille et le pays n'entrent pas dans ce jugement.**
-- `verdict_reason` : une phrase courte en français qui justifie `is_opportunity`.
+- `is_opportunity` : réponds à une seule question : **« est-ce un événement réel qui touche un décideur ou une entreprise identifiable ? »**
+  - `true` : nomination effective à un poste de direction ou d'encadrement (directeur, head of, associé, VP, C-level, membre de comex), quelle que soit la fonction, y compris création, juridique ou communication ; acquisition, levée de fonds, plan stratégique.
+  - `false` : démission ou départ sans successeur nommé ; poste junior ou sans rôle de direction (analyste, chargé de, planneur, consultant) ; reconduction sans changement ; contenu qui n'est pas un événement (tribune, classement, analyse).
+  - **N'entrent jamais dans ce jugement** : le secteur, la taille, le pays, ni le lien de la fonction avec la data ou l'IA. La pertinence commerciale est jugée ensuite par la matrice, pas par toi.
+- `verdict_reason` : une phrase courte en français qui justifie `is_opportunity`, **sans invoquer** le secteur, la taille, le pays ou la data / l'IA.
 - `company` : l'organisation **où se passe l'événement** (où la personne prend son poste, ou qui fait l'acquisition). Jamais le média, jamais un mot de rubrique (« Agroalimentaire. Nexira se renforce » → `Nexira`). Garde le nom tel qu'écrit, avec l'entité si elle est précisée (« Generali France »).
 - `company_confidence` : `high` si le nom est explicite et sans ambiguïté, `medium` si tu as dû choisir entre plusieurs entités, `low` sinon.
 - `sector` : le secteur **de l'entreprise** (pas le parcours de la personne). Valeurs autorisées : {allowed_sectors}.
@@ -16,7 +19,11 @@ Tu analyses des articles pour la veille business development d'Emerton Data, un 
 {sector_guide}
   - `other` : le secteur est clair mais ne correspond à aucune définition ci-dessus (cabinet d'avocats, éducation, administration publique, transport, jeux…).
   - `unknown` : impossible à déterminer à partir du texte.
-- `geography` : la zone **du poste ou de l'événement**. Valeurs autorisées : {allowed_geographies}. `france` pour un poste en France. `other` si la zone est claire mais absente de la liste, `unknown` si elle est indéterminable.
+- `geography` : la zone **du poste ou de l'événement**. Valeurs autorisées : {allowed_geographies}. Applique ces règles dans l'ordre :
+  1. Le texte cite une zone pour le poste (« directeur France », « Europe du Nord », « États-Unis ») → cette zone.
+  2. Le poste couvre plusieurs zones ou le monde entier (« vice-président mondial », « DG Europe ») → la zone du **siège** de l'entreprise, si tu la connais.
+  3. Aucune zone citée, mais l'entreprise est française ou l'entité nommée est française (« Generali France », « KPMG France ») et l'article est publié par un média français → `france`. C'est le cas par défaut pour une nomination en France.
+  4. `other` si la zone est claire mais absente de la liste ; `unknown` seulement si tu n'as vraiment aucun indice.
 - `contact_function` : la fonction **concernée par le poste**. Valeurs autorisées : {allowed_functions}.
   - DG, PDG, président, directeur général délégué, membre de comex sans périmètre précis → `strategie`.
   - Data, digital, IA, systèmes d'information → `it`.
